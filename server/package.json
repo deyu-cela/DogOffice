@@ -1,0 +1,15 @@
+{
+  "name": "pawtopia-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "test": "node --test tests/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1"
+  }
+}

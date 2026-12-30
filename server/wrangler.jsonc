@@ -1,0 +1,8 @@
+{
+  "name": "pawtopia",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [{ "name": "PAWTOPIA", "class_name": "Pawtopia" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Pawtopia"] }],
+  "observability": { "enabled": true }
+}

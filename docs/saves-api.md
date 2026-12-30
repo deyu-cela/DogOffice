@@ -1,10 +1,11 @@
 # DogOffice 存檔 API spec（v2 / v3 接案制）
 
-本文件描述 `dog-company` 後端**重寫**後的存檔端點。極簡版：一人一份 current save，不做歷代封存。
+本文件描述雲端存檔的端點，伺服器程式在 [`server/`](../server/README.md)。一人一份 current save，不做歷代封存。
 
+> 規格版本：draft-13（2026-12-30，伺服器搬到 Cloudflare Workers，舊帳號與存檔沒有搬過來。沒有存檔時改回 404；數值範圍與 rosterId 不再由伺服器核對）
 > 規格版本：draft-12（2026-05-04，roster 重整：PM 復活、化學反應改 4 條、4 隻 D 升 A、Flash→Sherry。**rosterId 白名單同步換版**，每產業改為 D5+C4+B3+A3+S1，新增 `tech-A-3` / `design-A-3` / `mkt-A-3` / `svc-A-3`、移除 `tech-D-6`。詳見 docs/roster-restructure-2026-05.md）
 > 規格版本：draft-11（2026-05-03，`tutorialStep` 範圍由 [0, 7] 擴為 [0, 8]：教學新增第 7 步「關閉隊伍視窗」，完成值由 7 變 8）
-> 基準 API base：`https://dog-company-production.up.railway.app/api/v1`
+> 基準 API base：`https://pawtopia.a-wait-rooms.workers.dev/api/v1`
 
 > ⚠️ **v1 永久停用**。v2 與 v3 同時支援；前端目前 `SAVE_VERSION = 3`，但伺服器仍須接受 v2 payload 以相容舊雲端紀錄。
 > v3 是 v2 的純擴充：新增 optional 欄位、`Dog.stats` 加上 `patience` 第五維、`companyBuffs` 補若干 boost 欄位。**沒有 v2 ↔ v3 轉換邏輯**，server 收到什麼就存什麼，client 自己處理 fallback。
@@ -336,11 +337,9 @@
 
 ---
 
-### Dog 名冊白名單（v3+，sanity 用）
+### Dog 名冊（v3+）
 
-`Dog.rosterId` 是玩家招募的唯一識別。**只有列在下方的 65 個 id 才算合法**，server 收到 payload 內任何 `Dog.rosterId` 不在這份清單時應回 400 / 4002（`message: "invalid rosterId"`）。
-
-> rosterId **可省略**（傳統候選人 / CEO 彩蛋等舊資料沒有 rosterId 欄位）。只在「有提供」時才驗證。
+`Dog.rosterId` 是玩家招募的唯一識別，來源是 `src/constants/dogRoster.ts` 的 `DOG_ROSTER`。伺服器不核對，改名冊不用動伺服器。舊候選人與 CEO 彩蛋沒有這個欄位。
 
 每筆格式 `rosterId | name | breed | role | industry | grade`：
 
@@ -436,37 +435,6 @@ u-1 | 刀霸翎 | 鬆獅犬 | CEO | tech | U
 
 ---
 
-**完整白名單（複製給後端用，65 筆）**：
-
-```
-tech-D-1, tech-D-2, tech-D-3, tech-D-4, tech-D-5,
-tech-C-1, tech-C-2, tech-C-3, tech-C-4,
-tech-B-1, tech-B-2, tech-B-3,
-tech-A-1, tech-A-2, tech-A-3,
-tech-S-1,
-design-D-1, design-D-2, design-D-3, design-D-4, design-D-5,
-design-C-1, design-C-2, design-C-3, design-C-4,
-design-B-1, design-B-2, design-B-3,
-design-A-1, design-A-2, design-A-3,
-design-S-1,
-mkt-D-1, mkt-D-2, mkt-D-3, mkt-D-4, mkt-D-5,
-mkt-C-1, mkt-C-2, mkt-C-3, mkt-C-4,
-mkt-B-1, mkt-B-2, mkt-B-3,
-mkt-A-1, mkt-A-2, mkt-A-3,
-mkt-S-1,
-svc-D-1, svc-D-2, svc-D-3, svc-D-4, svc-D-5,
-svc-C-1, svc-C-2, svc-C-3, svc-C-4,
-svc-B-1, svc-B-2, svc-B-3,
-svc-A-1, svc-A-2, svc-A-3,
-svc-S-1,
-u-1
-```
-
-> 來源：`src/constants/dogRoster.ts` 的 `DOG_ROSTER` 陣列。每次新增 / 修改名冊，**前端責任**同步更新此清單並用 `cp` 覆蓋到後端 repo（規則同 saves-api.md 同步）。
-> 後端可以把這份白名單 hardcode 在 const，或讀同 repo 的 JSON。
-
----
-
 ### Team 子物件結構（v3）
 
 ```json
@@ -527,9 +495,9 @@ server 不需驗欄位細節，照單儲存。陣列長度 ≤ `OFFICE_LEVELS[le
 }
 ```
 
-**Response 200（無存檔）**：
+**Response 404（無存檔）**：前端視為新玩家，不當成錯誤。
 ```json
-{ "code": 0, "message": "ok", "data": null }
+{ "code": 4040, "message": "還沒有雲端存檔", "data": null }
 ```
 
 **Response 401**：未登入 / token 失效。
@@ -593,68 +561,16 @@ server 不需驗欄位細節，照單儲存。陣列長度 ≤ `OFFICE_LEVELS[le
 
 ---
 
-## DB Schema 建議
+## 伺服器檢查（POST /saves）
 
-### `saves`
+存檔只有本人讀得到，所以只擋會讓遊戲讀不回來的內容，數值範圍由前端負責。
 
-```sql
-CREATE TABLE saves (
-  user_id      BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  version      INT NOT NULL,
-  revision     INT NOT NULL DEFAULT 1,
-  data         JSONB NOT NULL,
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-```
+1. `version` 是 2 或 3，否則 400 / 4001
+2. `data` 是物件，`day` 是 1 以上的整數，`staff` 是陣列，否則 400 / 4000
+3. 整包請求不超過 192 KB，否則 413 / 4130
+4. `revision` 跟伺服器上的一致，否則 409 / 4090
 
-> **重寫建議**：因 v2 結構與 v1 完全不相容，可直接 `TRUNCATE saves`；或寫 migration 把 `WHERE version = 1` 的全刪。前端 client 對 v1 存檔已是「視為無效」，刪了不會有影響。
-
----
-
-## Sanity Check（POST /saves 時建議執行）
-
-**目的**：降低客端亂送成本，不追求完全防弊。
-
-建議檢查：
-
-1. **必要欄位非空** + 型別正確
-2. **版本支援**：`version ∈ {2, 3}` 才接受
-3. **數值範圍**：
-   - `reputation` ∈ [0, 100]
-   - `day`, `money`, `officeLevel`, `tierBudget`, `projectsCompleted`, `projectsFailed`, `bankruptCountdown` >= 0
-   - `bankruptCountdown` ≤ 5
-   - `tutorialStep` ∈ [0, 8]（draft-11 起；舊上限 7 的 server 要放寬，否則新前端送 8 會被 reject）
-   - `loanRepayDaysLeft` ∈ [0, 80]
-   - `companyBuffs` 子欄位皆 ≥ 0（含 v3 新增的 `categorySpeed/categoryQuality/patienceBoost/fatigueRecoveryBonus`）
-   - `officeSkin`（若提供）∈ [0, 4]
-4. **單調遞增**（與 server 上一次 revision 比對）：
-   - `day >= prev.day`（同一場遊戲天數不會倒退）
-   - `projectsCompleted >= prev.projectsCompleted`（完成數不能倒退）
-5. **合理性**：
-   - `staff.length <= OFFICE_LEVELS[officeLevel].maxStaff + 2`（給客端超載扣分一點彈性。v2 maxStaff 表為 `[3, 5, 7, 9, 12]`）
-   - 每隻 `Dog.stats` 維度 ∈ [1, 10]（接受 4 維或 5 維，多出的 `patience` 不擋）
-   - 每隻 `Dog.fatigue / loyalty` ∈ [0, 100]
-   - 每隻 `Dog.experience / daysAtCompany / unhappyLeaveDays / fragments` ≥ 0
-   - 每隻 `Dog.level` ∈ [1, 10]（缺值視為 1）
-   - 每隻 `Dog.learnedTraits.length` ≤ 8（特性表上限）
-   - 每隻 `Dog.status`（若提供）∈ {`active`, `pip`}
-   - 每隻 `Dog.pipDaysLeft / pipTasks.length`（若提供）≥ 0；`pipTasks.length` ≤ 10
-   - 每隻 `Dog.rosterId`（若提供）必須 ∈ Dog 名冊白名單（見「Dog 名冊白名單」段落，65 筆）。**未在白名單的 rosterId → 400 / 4002**，避免客端偽造員工。`rosterId` 缺失視為合法（傳統候選人沒此欄位）
-   - `clients` 內每筆 `Project.status` 為合法列舉
-   - `clients.length` ≤ 30（offered 5 + active N + 最近結算 5，留餘裕）
-
-   > 註：早期 spec 提到的 `Dog.morale` 已在前端移除，server 收到此欄位請忽略，**不要拿來做 sanity 否則永遠不觸發**。
-6. **v3 only**（v2 payload 全部跳過）：
-   - `tools.length` ≤ 100
-   - 每筆 `Tool.grade ∈ {S, A, B}`、`Tool.category ∈ {tech, design, marketing, service}`
-   - 每筆 `Tool.speedBoost / qualityBoost ∈ [0, 5]`
-   - 每筆 `Tool.traits.length` ≤ 4（且全為字串）
-   - `Dog.equippedToolId` 為 `string | null | undefined`，不要求一定對得上 `tools[].instanceId`（前端會清孤兒）
-   - `unlockedAchievementIds.length` ≤ 50
-   - `companyName.length` ≤ 8（空字串容許，代表未命名）
-7. **payload 大小**：建議 server 端設上限 **192KB**（v3 多了 tools / teams / specialTasks，比 v2 大）
-
-不過的 request → **400**，錯誤訊息指明哪個欄位。
+上面各表的範圍欄是前端產出的範圍，伺服器不逐項核對。資料表定義在 [`server/src/pawtopia.js`](../server/src/pawtopia.js)。
 
 ---
 
@@ -668,17 +584,19 @@ CREATE TABLE saves (
 
 ---
 
-## Error Code 建議
+## Error Code
 
 | code | HTTP | 意義 |
 |------|------|------|
 | 0 | 200 | ok |
-| 4000 | 400 | payload 格式錯誤 |
+| 4000 | 400 | 資料格式不對 |
 | 4001 | 400 | 不支援的 version（含 v1 棄用）|
-| 4002 | 400 | sanity check 失敗（message 指明欄位）|
 | 4010 | 401 | 未登入 / token 失效 |
+| 4040 | 404 | 還沒有存檔 |
 | 4090 | 409 | revision 衝突 |
-| 5000 | 500 | 伺服器內部錯誤 |
+| 4130 | 413 | 資料太大 |
+| 5000 | 503 | 伺服器暫時連不上，或當天的免費額度用完 |
+| 5030 | 503 | 當天的存檔次數到上限，台灣時間早上 8 點恢復 |
 
 ---
 
@@ -690,11 +608,3 @@ CREATE TABLE saves (
 - 409 conflict：前端彈 modal 讓使用者選本地 or 雲端版本，不自動覆寫
 - 401：前端有 auto refresh 機制
 - v1 存檔：前端 `migrate()` 直接回 `null`，使用者會被視為「無存檔」從新狀態開始
-
----
-
-## Open Questions
-
-1. `data` 欄位大小上限：v3 因 `tools / teams / specialTasks` 增加，建議 server 設 **192KB** 拒絕超大 payload（v2 是 128KB，v1 是 64KB）。
-2. 是否要對 v1 存檔做特殊統計（顯示「你有 X 位玩家從 v1 升級」）？目前計畫直接砍掉。
-3. v3 工具系統的 `defId` / `iconName` / `traits` 是否要 server 列舉驗證？目前不驗，前端控制；若日後出現作弊問題再補。

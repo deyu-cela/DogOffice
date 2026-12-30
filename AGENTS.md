@@ -11,6 +11,7 @@ This file provides guidance to Codex when working with this repository.
 **DogOffice 狗狗公司** — 可愛又療癒的狗狗公司經營小遊戲。玩家扮演狗狗老闆，招募 16 種職業的狗狗員工，管理公司營運、士氣與資金。
 
 - 部署：https://deyu-cela.github.io/DogOffice/
+- 伺服器（帳號、雲端存檔、排行榜）：`server/`，跑在 Cloudflare Workers，部署方式見 `server/README.md`
 - 原始單檔備份：`game-original.html`（2062 行 vanilla HTML+JS，重構的參考來源）
 
 ## Tech Stack
